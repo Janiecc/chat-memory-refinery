@@ -1,8 +1,8 @@
 # Third-party notices
 
 The implementation in this repository is independently written. The projects
-below are acknowledged as design / data-format references; their source code is
-not redistributed as part of this repository.
+and official export artifacts below are acknowledged as design / data-format
+references; their source code is not redistributed as part of this repository.
 
 ---
 
@@ -73,14 +73,17 @@ SOFTWARE.
 
 ---
 
-## 3. Official ChatGPT export format
+## 3. Official ChatGPT export viewer (`index.html`)
 
-The parser uses factual field names and structures observed in official ChatGPT
-exports, such as `conversations*.json`, `mapping`, `current_node`,
-`content_type`, and `parts`.
+The official ChatGPT export package's `index.html` was used as a reference for
+understanding the export data model, active-branch traversal, and related format
+behavior, including structures such as `conversations*.json`, `mapping`,
+`current_node`, `content_type`, and `parts`.
 
-No JavaScript, CSS, HTML, or bundled third-party code from the official export
-viewer is included or redistributed here.
+No JavaScript, CSS, HTML, bundled implementation code, or embedded third-party
+code from the official export viewer is copied, included, or redistributed in
+this repository. The parser here is independently implemented from those
+observed structures and design concepts.
 
 ---
 

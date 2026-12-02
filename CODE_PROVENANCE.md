@@ -11,8 +11,14 @@ server implementation was copied from the projects listed below.
 
 The implementation uses factual field names and structures present in official
 ChatGPT exports, including `mapping`, `current_node`, `content.parts`, and
-`conversations*.json`. Those names describe the export data format; the
-official export viewer itself is not redistributed here.
+`conversations*.json`.
+
+The official ChatGPT export viewer (`index.html`) was also used as a reference
+for understanding the export data model, active-branch traversal, and related
+format behavior. No JavaScript, CSS, HTML, bundled implementation code, or
+embedded third-party code from that viewer was copied or redistributed. The
+parser in this repository was independently implemented from the observed data
+structures and design concepts.
 
 ## Design references
 

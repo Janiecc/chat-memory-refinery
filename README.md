@@ -2,7 +2,7 @@
 
 一个隐私优先、离线优先的参考工具，用来把聊天导出整理成**可审计、结构化的长期记忆候选**。
 
-> 当前内置解析器支持官方 **ChatGPT** 对话 JSON / ZIP 导出。提取器（Provider）和存储端（Sink）采用可替换接口，后续可以继续适配 Claude 等其他聊天平台、模型服务和记忆后端，但这些平台目前**尚未内置支持**。
+> 当前内置解析器支持官方 **ChatGPT** 对话 JSON / ZIP 导出。负责“读聊天、判断哪些内容值得成为长期记忆候选”的 **AI Agent / 提取器（Extractor Provider）**，以及存储端（Sink），都采用可替换接口。后续可以继续适配 Claude 等其他聊天平台、模型服务和记忆后端，但这些平台目前**尚未内置支持**。
 
 [中文说明](#中文说明) · [English](#english)
 
@@ -12,7 +12,7 @@
 
 1. 解析 ChatGPT 导出中当前有效的对话分支。
 2. 为每条候选保留稳定的来源引用。
-3. 通过可替换的提取器接口处理候选任务。
+3. 把来源任务交给可替换的 **AI Agent / 模型提取模块**，由它读取聊天内容并判断哪些信息值得形成长期记忆候选。
 4. 校验原文证据片段和候选字段类型。
 5. 输出 **tentative / pending-review** 状态的记忆候选。
 6. 默认写入离线 JSONL，不直接连接远程记忆服务。
@@ -28,7 +28,7 @@
    ↓
 来源任务 + provenance
    ↓
-可替换提取器
+可替换 AI Agent / 提取器
    ↓
 证据校验后的候选
    ↓
@@ -88,11 +88,13 @@ status       = pending_review
 
 Candidate ID 用来辅助幂等，不等同于语义去重：同一个稳定来源、同一份规范化候选输入会得到同一个 ID；同一条来源消息拆出的多个原子候选则会得到不同 ID。
 
-### 可替换提取器
+### 可替换 AI Agent / 提取器
 
-可以实现 `MemoryExtractorProvider`，也可以向 `OpenAICompatibleExtractor` 注入兼容 client。
+这里的“提取器”不是普通文本处理函数，而是记忆流水线里的 **AI Agent / 模型模块**：它读取一条聊天来源任务，判断其中是否存在值得长期保留的信息，并返回一个或多个结构化 Memory Candidate。之后再由本地校验层检查 evidence quote、字段类型和审核状态。
 
-核心代码不携带 API 凭据、不默认选择任何付费 Provider，也不会因为一份配置文件就自动开启网络访问。生产环境应自行补充明确的网络授权、敏感数据处理、预算限制、重试与日志策略。
+代码里的 `MemoryExtractorProvider` 就是这个 Agent 的统一接口。你可以自己实现它，也可以向 `OpenAICompatibleExtractor` 注入兼容 client；其他模型或 Agent 框架也可以通过适配器接入，而不用改候选数据契约和 Sink。
+
+当前仓库只内置离线 `MockExtractorProvider` 作为演示，因此 clone 下来不会自动调用任何真实 AI。核心代码不携带 API 凭据、不默认选择任何付费 Provider，也不会因为一份配置文件就自动开启网络访问。生产环境应自行补充明确的网络授权、敏感数据处理、预算限制、重试与日志策略。
 
 ### 可替换存储端
 
@@ -137,7 +139,7 @@ ZIP 输入会限制：
 
 - ChatGPT 导出解析：**已支持**
 - Claude 等其他聊天平台：接口可扩展，**尚未内置实现**
-- 提取器 Provider：可替换
+- AI Agent / 提取器 Provider：可替换
 - 记忆后端：可替换
 
 ### 来源与致谢
@@ -164,15 +166,16 @@ A privacy-first, offline-first reference toolkit for turning chat exports into
 **auditable, structured memory candidates**.
 
 The current reference parser supports official **ChatGPT** conversation JSON/ZIP
-exports. The provider and sink boundaries are intentionally pluggable so other
-chat exporters, extractors, and memory backends can be added without rewriting
-the core contract.
+exports. The **AI agent / extractor provider** — the component that reads chat
+content and decides what is worth proposing as long-term memory — and the sink
+are intentionally pluggable, so other chat exporters, model providers, agent
+frameworks, and memory backends can be added without rewriting the core contract.
 
 ### What it does
 
 1. Parses the active branch of a ChatGPT conversation export.
 2. Keeps stable source references for every candidate task.
-3. Passes tasks through a replaceable extractor interface.
+3. Passes source tasks to a replaceable **AI agent / model extractor** that decides which information is worth proposing as long-term memory.
 4. Validates exact evidence quotations and candidate field types.
 5. Emits **tentative / pending-review** memory candidates.
 6. Writes to an offline JSONL sink by default.
@@ -190,7 +193,7 @@ local parser
    ↓
 source tasks + provenance
    ↓
-replaceable extractor
+replaceable AI agent / extractor
    ↓
 evidence-checked candidates
    ↓
@@ -248,15 +251,25 @@ Candidate IDs are an idempotency aid, not semantic deduplication: identical
 normalized candidate input from the same stable source reproduces the same ID,
 while multiple atomic candidates from one source receive distinct IDs.
 
-### Replaceable extractor
+### Replaceable AI agent / extractor
 
-Implement the `MemoryExtractorProvider` contract, or inject a client compatible
-with `OpenAICompatibleExtractor`.
+The extractor is not just a text-processing helper. It is the **AI agent / model
+component** in the memory pipeline: it reads one source task, decides whether the
+message contains durable information worth keeping, and returns one or more
+structured Memory Candidates. A local validation layer then checks evidence
+quotes, field types, and review state.
 
-The core does not ship API credentials, does not select a paid provider, and
-does not enable network access by configuration alone. Production integrations
-should add their own explicit authorization, sensitive-data handling, budget
-limits, retries, and logging policy.
+`MemoryExtractorProvider` is the common interface for that agent. Implement it
+directly, inject a compatible client into `OpenAICompatibleExtractor`, or add an
+adapter for another model provider or agent framework without changing the
+candidate contract or sink.
+
+Only the offline `MockExtractorProvider` is bundled for demonstration, so a
+fresh clone never calls a real AI service automatically. The core does not ship
+API credentials, does not select a paid provider, and does not enable network
+access by configuration alone. Production integrations should add their own
+explicit authorization, sensitive-data handling, budget limits, retries, and
+logging policy.
 
 ### Replaceable sink
 
@@ -289,7 +302,7 @@ routing policy.
 
 - ChatGPT export parser: included
 - Other chat platforms: adapter-friendly, but **not implemented yet**
-- Extractor providers: pluggable
+- AI agent / extractor providers: pluggable
 - Memory backends: pluggable
 
 ### Provenance and acknowledgements

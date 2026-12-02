@@ -1,0 +1,92 @@
+[
+  {
+    "id": "synthetic-atlas",
+    "conversation_id": "synthetic-atlas",
+    "title": "Example project discussion",
+    "current_node": "n4",
+    "mapping": {
+      "root": {
+        "id": "root",
+        "parent": null,
+        "children": [
+          "n1"
+        ],
+        "message": null
+      },
+      "n1": {
+        "id": "n1",
+        "parent": "root",
+        "children": [
+          "n2"
+        ],
+        "message": {
+          "id": "msg1",
+          "author": {
+            "role": "user"
+          },
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "Project Atlas switched to passkeys."
+            ]
+          }
+        }
+      },
+      "n2": {
+        "id": "n2",
+        "parent": "n1",
+        "children": [
+          "n3"
+        ],
+        "message": {
+          "id": "msg2",
+          "author": {
+            "role": "assistant"
+          },
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "What else should we track?"
+            ]
+          }
+        }
+      },
+      "n3": {
+        "id": "n3",
+        "parent": "n2",
+        "children": [
+          "n4"
+        ],
+        "message": {
+          "id": "msg3",
+          "author": {
+            "role": "user"
+          },
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "For future code reviews, please run focused tests first."
+            ]
+          }
+        }
+      },
+      "n4": {
+        "id": "n4",
+        "parent": "n3",
+        "children": [],
+        "message": {
+          "id": "msg4",
+          "author": {
+            "role": "assistant"
+          },
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "Acknowledged."
+            ]
+          }
+        }
+      }
+    }
+  }
+]

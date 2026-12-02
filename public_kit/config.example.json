@@ -1,0 +1,7 @@
+{
+  "network_enabled": false,
+  "namespace": "personal",
+  "default_sink": "jsonl",
+  "extractor": "mock",
+  "confirmation": "tentative"
+}

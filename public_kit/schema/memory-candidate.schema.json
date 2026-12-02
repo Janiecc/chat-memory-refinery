@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Portable memory candidate",
+  "type": "object",
+  "required": [
+    "candidate_id",
+    "title",
+    "body",
+    "namespace",
+    "type",
+    "confirmation",
+    "source_refs",
+    "evidence_quote",
+    "status"
+  ],
+  "properties": {
+    "candidate_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "body": {
+      "type": "string",
+      "minLength": 1
+    },
+    "project": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "namespace": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "type": "string"
+    },
+    "context": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "variant": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "confirmation": {
+      "enum": [
+        "tentative",
+        "confirmed",
+        "superseded"
+      ]
+    },
+    "revision_relation": {
+      "enum": [
+        "none",
+        "supersedes",
+        "superseded_by",
+        "amends"
+      ]
+    },
+    "event_time": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "source_refs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "conversation_id",
+          "message_id",
+          "node_id"
+        ],
+        "properties": {
+          "conversation_id": {
+            "type": "string"
+          },
+          "message_id": {
+            "type": "string"
+          },
+          "node_id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "evidence_quote": {
+      "type": "string",
+      "minLength": 1
+    },
+    "confidence": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1
+    },
+    "status": {
+      "enum": [
+        "pending_review",
+        "approved",
+        "rejected"
+      ]
+    }
+  }
+}

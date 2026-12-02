@@ -2,7 +2,7 @@
 
 一个隐私优先、离线优先的参考工具，用来把聊天导出整理成**可审计、结构化的长期记忆候选**。
 
-> 当前内置解析器支持官方 **ChatGPT** 对话 JSON / ZIP 导出。负责“读聊天、判断哪些内容值得成为长期记忆候选”的 **AI Agent / 提取器（Extractor Provider）**，以及存储端（Sink），都采用可替换接口。后续可以继续适配 Claude 等其他聊天平台、模型服务和记忆后端，但这些平台目前**尚未内置支持**。
+> 当前内置解析器支持官方 **ChatGPT** 对话 JSON / ZIP 导出。整体按两段式 Agent 流水线设计：前面可以插入一个可选的 **Router / Classifier Agent**，先判断哪些聊天值得进入记忆提炼、应该走哪类处理；后面由 **Extractor Agent（提取 Agent）** 真正读取内容并产出结构化长期记忆候选。Extractor 和存储端（Sink）都有明确可替换接口；Router 位置也被保留为可扩展阶段。后续可以继续适配 Claude 等其他聊天平台、模型服务和记忆后端，但这些平台目前**尚未内置支持**。
 
 [中文说明](#中文说明) · [English](#english)
 
@@ -12,10 +12,10 @@
 
 1. 解析 ChatGPT 导出中当前有效的对话分支。
 2. 为每条候选保留稳定的来源引用。
-3. 把来源任务交给可替换的 **AI Agent / 模型提取模块**，由它读取聊天内容并判断哪些信息值得形成长期记忆候选。
-4. 校验原文证据片段和候选字段类型。
-5. 输出 **tentative / pending-review** 状态的记忆候选。
-6. 默认写入离线 JSONL，不直接连接远程记忆服务。
+3. 可选地先交给 **Router / Classifier Agent** 做低成本筛选、分类和路由；小规模数据也可以直接跳过这一层。
+4. 再交给 **Extractor Agent / 模型提取模块**，由它真正读取内容并产出一个或多个结构化长期记忆候选。
+5. 用本地校验层检查原文证据片段、字段类型和审核状态。
+6. 输出 **tentative / pending-review** 状态的记忆候选，并默认写入离线 JSONL。
 
 这个参考实现**不会把模型输出直接当成已确认事实**，默认不发起网络请求，也不会自动把候选写入长期记忆。
 
@@ -28,16 +28,25 @@
    ↓
 来源任务 + provenance
    ↓
-可替换 AI Agent / 提取器
+[可选] Router / Classifier Agent
    ↓
-证据校验后的候选
+Extractor Agent / MemoryExtractorProvider
+   ↓
+本地证据与字段校验
+   ↓
+Memory Candidate
    ↓
 MemorySink
    ├─ 本地 JSONL
    └─ 你自己的后端适配器
 ```
 
-路由 / 分类策略同样是可替换的。当前公开基线只提供最小离线路径，之后可以再接入特定 Provider 或分类器。
+这里故意留了 **两个 Agent 插槽**：
+
+- **Router / Classifier Agent**：负责先筛选、分类和路由，例如判断一段聊天有没有长期记忆价值、是否值得交给下一层处理。它适合用更便宜、更快的模型，也可以在数据量小时完全跳过。
+- **Extractor Agent**：负责真正读取通过筛选的内容，把它提炼成一个或多个结构化 Memory Candidate，并附上可核对的原文证据。
+
+当前公开基线只实现了最小离线路径，默认直接从 Parser 进入 Extractor；**Router / Classifier 这一层是架构上保留的可选扩展点，当前没有内置具体实现。**
 
 ### 快速开始
 
@@ -88,9 +97,19 @@ status       = pending_review
 
 Candidate ID 用来辅助幂等，不等同于语义去重：同一个稳定来源、同一份规范化候选输入会得到同一个 ID；同一条来源消息拆出的多个原子候选则会得到不同 ID。
 
-### 可替换 AI Agent / 提取器
+### 两类可替换 Agent
 
-这里的“提取器”不是普通文本处理函数，而是记忆流水线里的 **AI Agent / 模型模块**：它读取一条聊天来源任务，判断其中是否存在值得长期保留的信息，并返回一个或多个结构化 Memory Candidate。之后再由本地校验层检查 evidence quote、字段类型和审核状态。
+这个流水线区分两类职责，不把所有判断都塞进一个模型里：
+
+**1. Router / Classifier Agent（可选）**
+
+它负责“先决定要不要继续处理”：对聊天片段做筛选、分类和路由，把明显不值得进入长期记忆提炼的内容提前挡掉。这样大规模聊天导出时，可以让更便宜、更快的 Agent 先做粗筛，把更昂贵的提取调用留给真正值得处理的内容。
+
+当前 public baseline **没有内置 Router 实现**，因此默认直接跳过这一层；这里是为后续 Provider / Agent 适配预留的扩展位置。
+
+**2. Extractor Agent**
+
+Extractor 不是普通文本处理函数，而是记忆流水线里真正负责“提炼”的 **AI Agent / 模型模块**：它读取一条聊天来源任务，判断其中具体有哪些值得长期保留的信息，并返回一个或多个结构化 Memory Candidate。之后再由本地校验层检查 evidence quote、字段类型和审核状态。
 
 代码里的 `MemoryExtractorProvider` 就是这个 Agent 的统一接口。你可以自己实现它，也可以向 `OpenAICompatibleExtractor` 注入兼容 client；其他模型或 Agent 框架也可以通过适配器接入，而不用改候选数据契约和 Sink。
 
@@ -139,7 +158,8 @@ ZIP 输入会限制：
 
 - ChatGPT 导出解析：**已支持**
 - Claude 等其他聊天平台：接口可扩展，**尚未内置实现**
-- AI Agent / 提取器 Provider：可替换
+- Router / Classifier Agent：架构可扩展，当前未内置实现
+- Extractor Agent / Provider：可替换
 - 记忆后端：可替换
 
 ### 来源与致谢
@@ -166,19 +186,22 @@ A privacy-first, offline-first reference toolkit for turning chat exports into
 **auditable, structured memory candidates**.
 
 The current reference parser supports official **ChatGPT** conversation JSON/ZIP
-exports. The **AI agent / extractor provider** — the component that reads chat
-content and decides what is worth proposing as long-term memory — and the sink
-are intentionally pluggable, so other chat exporters, model providers, agent
-frameworks, and memory backends can be added without rewriting the core contract.
+exports. The architecture reserves two agent stages: an optional **Router /
+Classifier Agent** for low-cost filtering and routing, followed by an
+**Extractor Agent** that turns selected chat content into structured long-term
+memory candidates. The extractor and sink use explicit pluggable interfaces,
+while the router stage is reserved as an optional extension point. Other chat
+exporters, model providers, agent frameworks, and memory backends can be added
+without rewriting the core contract.
 
 ### What it does
 
 1. Parses the active branch of a ChatGPT conversation export.
 2. Keeps stable source references for every candidate task.
-3. Passes source tasks to a replaceable **AI agent / model extractor** that decides which information is worth proposing as long-term memory.
-4. Validates exact evidence quotations and candidate field types.
-5. Emits **tentative / pending-review** memory candidates.
-6. Writes to an offline JSONL sink by default.
+3. Optionally passes source tasks through a **Router / Classifier Agent** for low-cost filtering, classification, and routing.
+4. Passes selected tasks to an **Extractor Agent / model module** that produces one or more structured long-term memory candidates.
+5. Validates exact evidence quotations, field types, and review state locally.
+6. Emits **tentative / pending-review** candidates and writes to offline JSONL by default.
 
 The reference implementation does **not** treat model output as a verified fact,
 does not make network requests by default, and does not auto-admit candidates
@@ -193,18 +216,25 @@ local parser
    ↓
 source tasks + provenance
    ↓
-replaceable AI agent / extractor
+[optional] Router / Classifier Agent
    ↓
-evidence-checked candidates
+Extractor Agent / MemoryExtractorProvider
+   ↓
+local evidence + field validation
+   ↓
+Memory Candidate
    ↓
 MemorySink
    ├─ local JSONL
    └─ your own backend adapter
 ```
 
-Routing/classification policy is intentionally replaceable. The public baseline
-ships only the minimal offline path; provider-specific routing can be layered on
-later.
+The design deliberately leaves **two agent slots**:
+
+- **Router / Classifier Agent**: filters, classifies, and routes source tasks before extraction. It can use a cheaper/faster model, and small workloads may skip it entirely.
+- **Extractor Agent**: reads selected content and produces one or more structured Memory Candidates with source-grounded evidence.
+
+The current public baseline implements the minimal offline path and goes directly from Parser to Extractor. The **Router / Classifier stage is an architectural extension point and has no bundled implementation yet.**
 
 ### Quick start
 
@@ -251,13 +281,23 @@ Candidate IDs are an idempotency aid, not semantic deduplication: identical
 normalized candidate input from the same stable source reproduces the same ID,
 while multiple atomic candidates from one source receive distinct IDs.
 
-### Replaceable AI agent / extractor
+### Two replaceable agent roles
+
+The pipeline separates routing from extraction instead of forcing one model to do everything.
+
+**1. Router / Classifier Agent (optional)**
+
+This stage decides whether a source task should continue through the memory pipeline, and may classify or route it before extraction. On large exports, a cheaper/faster agent can reject low-value material early so stronger extraction calls are reserved for content worth processing.
+
+The current public baseline **does not bundle a Router implementation**; it skips this stage by default and keeps it as an extension point for future providers or agent frameworks.
+
+**2. Extractor Agent**
 
 The extractor is not just a text-processing helper. It is the **AI agent / model
-component** in the memory pipeline: it reads one source task, decides whether the
-message contains durable information worth keeping, and returns one or more
-structured Memory Candidates. A local validation layer then checks evidence
-quotes, field types, and review state.
+component** that performs the actual memory refinement: it reads one source task,
+identifies durable information worth keeping, and returns one or more structured
+Memory Candidates. A local validation layer then checks evidence quotes, field
+types, and review state.
 
 `MemoryExtractorProvider` is the common interface for that agent. Implement it
 directly, inject a compatible client into `OpenAICompatibleExtractor`, or add an
@@ -302,7 +342,8 @@ routing policy.
 
 - ChatGPT export parser: included
 - Other chat platforms: adapter-friendly, but **not implemented yet**
-- AI agent / extractor providers: pluggable
+- Router / classifier agents: extensible; no bundled implementation yet
+- Extractor agent / providers: pluggable
 - Memory backends: pluggable
 
 ### Provenance and acknowledgements

@@ -1,16 +1,174 @@
 # chat-memory-refinery
 
+一个隐私优先、离线优先的参考工具，用来把聊天导出整理成**可审计、结构化的长期记忆候选**。
+
+> 当前内置解析器支持官方 **ChatGPT** 对话 JSON / ZIP 导出。提取器（Provider）和存储端（Sink）采用可替换接口，后续可以继续适配 Claude 等其他聊天平台、模型服务和记忆后端，但这些平台目前**尚未内置支持**。
+
+[中文说明](#中文说明) · [English](#english)
+
+## 中文说明
+
+### 它能做什么
+
+1. 解析 ChatGPT 导出中当前有效的对话分支。
+2. 为每条候选保留稳定的来源引用。
+3. 通过可替换的提取器接口处理候选任务。
+4. 校验原文证据片段和候选字段类型。
+5. 输出 **tentative / pending-review** 状态的记忆候选。
+6. 默认写入离线 JSONL，不直接连接远程记忆服务。
+
+这个参考实现**不会把模型输出直接当成已确认事实**，默认不发起网络请求，也不会自动把候选写入长期记忆。
+
+### 架构
+
+```text
+聊天导出
+   ↓
+本地解析器
+   ↓
+来源任务 + provenance
+   ↓
+可替换提取器
+   ↓
+证据校验后的候选
+   ↓
+MemorySink
+   ├─ 本地 JSONL
+   └─ 你自己的后端适配器
+```
+
+路由 / 分类策略同样是可替换的。当前公开基线只提供最小离线路径，之后可以再接入特定 Provider 或分类器。
+
+### 快速开始
+
+要求：Python 3.10+。运行时只使用 Python 标准库。
+
+```bash
+python3 -m unittest discover -s tests -p "test_public_kit.py"
+
+python3 -m public_kit \
+  --input public_kit/examples/synthetic-export.json
+
+python3 -m public_kit \
+  --input public_kit/examples/synthetic-export.json \
+  --config public_kit/config.example.json \
+  --mock \
+  --output /tmp/memory-candidates-example.jsonl
+```
+
+默认模式是 dry run：只统计来源任务，不写出候选。
+
+使用 `--mock` 时，会调用确定性的本地 mock 提取器并导出待审核候选，全程不发起网络请求。
+
+处理真实聊天导出时，请把输入文件和生成的 JSONL 放在 **Git 仓库之外**。默认 JSONL Sink 会拒绝把候选写进 Git checkout，并以 `0600` 权限创建新文件，也不会静默覆盖已有导出。
+
+### 候选数据结构
+
+Schema 位于：
+
+`public_kit/schema/memory-candidate.schema.json`
+
+候选会保留：
+
+- 稳定的 `candidate_id`
+- `title` 和 `body`
+- 可选的 project / context / variant
+- type 与 revision relation
+- 原文中的精确 `evidence_quote`
+- conversation / message / node 来源引用
+- 可选 event time 与 confidence
+- review status
+
+所有提取器输出都会被强制设为：
+
+```text
+confirmation = tentative
+status       = pending_review
+```
+
+Candidate ID 用来辅助幂等，不等同于语义去重：同一个稳定来源、同一份规范化候选输入会得到同一个 ID；同一条来源消息拆出的多个原子候选则会得到不同 ID。
+
+### 可替换提取器
+
+可以实现 `MemoryExtractorProvider`，也可以向 `OpenAICompatibleExtractor` 注入兼容 client。
+
+核心代码不携带 API 凭据、不默认选择任何付费 Provider，也不会因为一份配置文件就自动开启网络访问。生产环境应自行补充明确的网络授权、敏感数据处理、预算限制、重试与日志策略。
+
+### 可替换存储端
+
+`MemorySink` 定义：
+
+```text
+ensure_project(name)
+create_memory(candidate)
+update_memory(candidate)
+```
+
+`JsonlSink` 是默认离线实现。你可以把同一套接口映射到自己认证过的 API、数据库或其他记忆后端。
+
+### 安全边界
+
+ZIP 输入会限制：
+
+- archive entry 数量
+- 单个 export member 的解压后大小
+- export 总 payload 大小
+- 可疑压缩比
+
+解析器不会把 ZIP 成员直接解压到磁盘。
+
+以下情况会 fail closed：
+
+- 来源 ID 冲突
+- 候选字段类型非法
+- 缺失或伪造 evidence quote
+- 重复 candidate ID
+- 同一 source ID 对应不同内容
+
+这是一个紧凑的参考实现，不是完整生产级记忆系统。当前刻意不包含：
+
+- 多模态导出解析
+- Provider 预算记账
+- 语义去重
+- checkpoint / resume
+- 生产级 routing policy
+
+### 平台支持
+
+- ChatGPT 导出解析：**已支持**
+- Claude 等其他聊天平台：接口可扩展，**尚未内置实现**
+- 提取器 Provider：可替换
+- 记忆后端：可替换
+
+### 来源与致谢
+
+本仓库代码为独立实现。设计和导出格式层面的参考包括：
+
+- [AI Chat Memory Migrator](https://github.com/douaru-chen2026/ai-chat-memory-migrator) — MIT
+- [Serein](https://github.com/Yinglianchun/Serein) — MIT
+
+详细来源说明见：
+
+- `CODE_PROVENANCE.md`
+- `THIRD_PARTY_NOTICES.md`
+
+### License
+
+MIT，见 `LICENSE`。
+
+---
+
+## English
+
 A privacy-first, offline-first reference toolkit for turning chat exports into
 **auditable, structured memory candidates**.
-
-> 中文：一个隐私优先的聊天记忆提炼工具，把聊天导出转换为可审计、结构化的长期记忆候选。
 
 The current reference parser supports official **ChatGPT** conversation JSON/ZIP
 exports. The provider and sink boundaries are intentionally pluggable so other
 chat exporters, extractors, and memory backends can be added without rewriting
 the core contract.
 
-## What it does
+### What it does
 
 1. Parses the active branch of a ChatGPT conversation export.
 2. Keeps stable source references for every candidate task.
@@ -23,7 +181,7 @@ The reference implementation does **not** treat model output as a verified fact,
 does not make network requests by default, and does not auto-admit candidates
 into long-term memory.
 
-## Architecture
+### Architecture
 
 ```text
 chat export
@@ -45,7 +203,7 @@ Routing/classification policy is intentionally replaceable. The public baseline
 ships only the minimal offline path; provider-specific routing can be layered on
 later.
 
-## Quick start
+### Quick start
 
 Requirements: Python 3.10+. Runtime dependencies: Python standard library only.
 
@@ -71,7 +229,7 @@ repositories**. The JSONL sink refuses output paths inside a Git checkout,
 creates files with mode `0600`, and never silently overwrites an existing
 export.
 
-## Candidate contract
+### Candidate contract
 
 See `public_kit/schema/memory-candidate.schema.json`.
 
@@ -90,7 +248,7 @@ Candidate IDs are an idempotency aid, not semantic deduplication: identical
 normalized candidate input from the same stable source reproduces the same ID,
 while multiple atomic candidates from one source receive distinct IDs.
 
-## Replaceable extractor
+### Replaceable extractor
 
 Implement the `MemoryExtractorProvider` contract, or inject a client compatible
 with `OpenAICompatibleExtractor`.
@@ -100,7 +258,7 @@ does not enable network access by configuration alone. Production integrations
 should add their own explicit authorization, sensitive-data handling, budget
 limits, retries, and logging policy.
 
-## Replaceable sink
+### Replaceable sink
 
 `MemorySink` defines:
 
@@ -113,7 +271,7 @@ update_memory(candidate)
 `JsonlSink` is the default offline implementation. A backend adapter can map
 the same contract to an authenticated API or database.
 
-## Safety boundaries
+### Safety boundaries
 
 ZIP input is bounded by archive entry count, per-export-member uncompressed
 size, total export payload size, and suspicious compression ratio. The parser
@@ -127,14 +285,14 @@ system. It intentionally does not include multimodal export parsing, provider
 budget accounting, semantic deduplication, checkpointing, or a production
 routing policy.
 
-## Platform support
+### Platform support
 
 - ChatGPT export parser: included
 - Other chat platforms: adapter-friendly, but **not implemented yet**
 - Extractor providers: pluggable
 - Memory backends: pluggable
 
-## Provenance and acknowledgements
+### Provenance and acknowledgements
 
 The implementation is independently written. Design and export-format ideas were
 informed by:
@@ -144,6 +302,6 @@ informed by:
 
 See `CODE_PROVENANCE.md` and `THIRD_PARTY_NOTICES.md` for details.
 
-## License
+### License
 
 MIT. See `LICENSE`.
